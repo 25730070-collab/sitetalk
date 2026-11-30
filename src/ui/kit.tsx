@@ -86,7 +86,8 @@ const tl = new Set<() => void>();
 let tid = 1;
 export function toast(msg: string, kind: ToastT['kind'] = 'info', ms = 2600) {
   const t = { id: tid++, msg, kind };
-  toasts = [...toasts.filter((x) => x.msg !== msg).slice(-1), t];
+  // 한 번에 하나만 표시 — 여러 개가 겹쳐 화면 제목을 가리던 문제 수정
+  toasts = [t];
   tl.forEach((f) => f());
   setTimeout(() => {
     toasts = toasts.filter((x) => x.id !== t.id);
@@ -228,14 +229,16 @@ export function StepIndicator({ steps, current }: { steps: string[]; current: nu
   );
 }
 
-export function SyncDot() {
+const SHORT_SYNC = { on: '실시간 동기화', off: '동기화', connecting: '연결 중', slow: '지연', error: '동기화 오류' } as const;
+
+export function SyncDot({ short }: { short?: boolean }) {
   const s = useSyncState();
   const map = { on: ['#55d08f', '기기 간 실시간 동기화'], off: ['#8a877f', '같은 브라우저 내 동기화'], connecting: ['#f5a623', '동기화 연결 중'], slow: ['#f5a623', '동기화 응답 지연'], error: ['#e24b3b', '동기화 오류 · 이 기기에만 저장'] } as const;
   const [c, l] = map[s];
   return (
     <span className="row gap-4" title={l}>
       <span className="sync-dot" style={{ background: c }} />
-      <span>{l}</span>
+      <span>{short ? SHORT_SYNC[s] : l}</span>
     </span>
   );
 }
@@ -247,8 +250,8 @@ export function DemoBar({ compact, text }: { compact?: boolean; text?: string })
   return (
     <div className="demo-bar" role="note">
       <span className="tag">DEMO</span>
-      <span className="grow ellipsis">{text ?? (compact ? '데모 모드' : '데모 모드 · 실제 인증·문자발송 미연동')}</span>
-      {!compact && !text && <SyncDot />}
+      <span className="grow demo-txt">{text ?? (compact ? '데모 모드' : '데모 모드 · 인증·발송 미연동')}</span>
+      {!compact && !text && <SyncDot short />}
       {!hideMenu && (
         <button onClick={() => nav('start')} aria-label="시연 메뉴로 이동">
           시연 메뉴

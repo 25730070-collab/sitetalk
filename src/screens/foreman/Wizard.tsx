@@ -36,7 +36,7 @@ export function WizardFrame({ s, step, title, children, foot, onBack }: { s?: TB
           ) : undefined
         }
       />
-      <StepIndicator steps={WIZ_STEPS.map((x, i) => (i === 2 && sub ? `생성·${sub}` : x))} current={STEP_IDX[step]} />
+      <StepIndicator steps={WIZ_STEPS.map((x, i) => (i === 2 && sub ? sub : x))} current={STEP_IDX[step]} />
       <div className="m-scroll">
         <div className="m-body">{children}</div>
       </div>

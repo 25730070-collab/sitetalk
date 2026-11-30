@@ -408,3 +408,30 @@ img { max-width: 100%; }
 .split .adm-frame .adm-top { flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
 .split .adm-frame .adm-top h1 { white-space: nowrap; }
 .split .adm-frame .adm-top h1 { flex-basis: 100%; }
+
+/* ── 화면 깨짐 수정 (2026-11-30) ───────────────────────── */
+/* 하단 버튼 바: .btn-lg의 width:100% 때문에 아이콘 버튼이 폭을 다 차지해 '다음' 버튼이 화면 밖으로 밀리던 문제 */
+.m-foot > .btn { width: auto; flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.25; text-align: center; }
+/* 첫 화면: 작은 폰(360px)에서 카드가 오른쪽으로 잘리던 문제 */
+.entry-in { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .entry-in { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+.entry .btn { white-space: normal; line-height: 1.3; text-align: center; }
+.entry .role > * { min-width: 0; }
+/* 상단 DEMO 안내줄: 글자가 '…'로 잘리지 않게 */
+.demo-bar .demo-txt { min-width: 0; overflow: hidden; white-space: nowrap; }
+.demo-bar > .row { flex: none; white-space: nowrap; }
+.entry .demo-bar { align-items: flex-start; }
+.entry .demo-bar .grow { white-space: normal; }
+/* 영상 플레이어: 좁은 창(다시보기 팝업)에서 자막 버튼이 잘리던 문제 */
+@media (max-width: 380px) { .modal .player .ctrl .vol { display: none; } }
+/* 관리자 표: 이름·전화번호가 중간에서 끊기지 않게 */
+.tbl td { word-break: keep-all; }
+.tbl td.nw { white-space: nowrap; }
+/* 관리자 차트: 문항 이름을 '…' 대신 두 줄까지 표시 */
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; word-break: keep-all; }
+/* 동시 시연 화면: 관리자 제목이 잘리던 문제 (h1의 인라인 flex:1 덮어쓰기) */
+.split .adm-frame .adm-top h1 { flex: 1 1 100% !important; }
+/* 한글이 단어 중간에서 끊기지 않게 (예: '이해할 수 있도/록', '참여하/기') */
+body { word-break: keep-all; overflow-wrap: break-word; }
+@media (max-width: 380px) { .entry .hero { font-size: 30px; line-height: 40px; } }
+@media (max-width: 599px) { .entry .demo-bar > .row { display: none; } }

@@ -237,10 +237,10 @@ function Overview({ f }: { f: Filter }) {
           <HBars rows={langRows} labelW={72} />
         </ChartPanel>
         <ChartPanel className="span-4" title="위험 유형별 발생" desc="교육에 포함된 위험 요소 수" unit="건수" rows={hzRows} empty={!sessions.length}>
-          <HBars rows={hzRows} labelW={112} />
+          <HBars rows={hzRows} labelW={124} />
         </ChartPanel>
         <ChartPanel className="span-4" title="문항별 퀴즈 정답률" desc="정답률이 낮은 순 · 이해가 부족한 내용" unit="정답률" rows={qRows} empty={!qRows.length}>
-          <HBars rows={qRows} max={100} labelW={128} />
+          <HBars rows={qRows} max={100} labelW={150} />
         </ChartPanel>
         <section className="panel span-12" aria-label="최근 교육">
           <div className="panel-h">
@@ -296,7 +296,7 @@ function SessionTable({ sessions, records, onReport }: { sessions: TBMSession[];
                   <div className="t-bold">{s.title}</div>
                   <div className="t-xs t-gray">{db.sites.find((x) => x.id === s.siteId)?.name}</div>
                 </td>
-                <td>{s.foremanName}</td>
+                <td className="nw">{s.foremanName}</td>
                 <td>
                   <span className="row gap-4">
                     {s.languages.map((l) => (
@@ -367,7 +367,7 @@ function Sites({ f, onPick }: { f: Filter; onPick: (site: string) => void }) {
                     {s.isDemoPrimary && <Badge tone="demo">시연 현장</Badge>}
                   </td>
                   <td className="t-sm t-gray">{s.address}</td>
-                  <td>{s.foremanName}</td>
+                  <td className="nw">{s.foremanName}</td>
                   <td className="t-num">{db.workers.filter((w) => w.siteId === s.id).length}명</td>
                   <td className="t-num">{ss.length}건</td>
                   <td>
@@ -477,7 +477,7 @@ function Workers({ f }: { f: Filter }) {
             <tbody>
               {rows.map(({ w, rs, latest, dn, rate, acc }) => (
                 <tr key={w.id} className={latest && latest.origin !== 'seed' ? 'live' : ''}>
-                  <td className="t-bold">{w.name}</td>
+                  <td className="t-bold nw">{w.name}</td>
                   <td>
                     <span className="row gap-8">
                       <Flag lang={w.lang} small /> {w.nationality} · {langInfo(w.lang).name}
@@ -487,7 +487,7 @@ function Workers({ f }: { f: Filter }) {
                     <div>{db.sites.find((s) => s.id === w.siteId)?.name}</div>
                     <div className="t-xs t-gray">{w.trade}</div>
                   </td>
-                  <td className="t-sm t-gray t-num">{w.phone}</td>
+                  <td className="t-sm t-gray t-num nw">{w.phone}</td>
                   <td>
                     <span className="row gap-8">
                       <Meter value={rate} />

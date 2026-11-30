@@ -102,7 +102,7 @@ export function HBars({ rows, max, labelW = 96 }: { rows: ChartRow[]; max?: numb
             }}
             onBlur={() => setHover(null)}
           >
-            <span className="hb-l ellipsis" title={r.label}>
+            <span className="hb-l clamp2" title={r.label}>
               {r.label}
             </span>
             <span className="hb-track">

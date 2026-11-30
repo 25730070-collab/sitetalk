@@ -13,7 +13,7 @@ export function EntryScreen() {
     <div className="entry">
       <div className="demo-bar" role="note">
         <span className="tag">DEMO</span>
-        <span className="grow ellipsis">시연용 데모 모드 · 데모 데이터 사용 · 실제 로그인·문자 발송·AI 영상 생성 미연동</span>
+        <span className="grow">시연용 데모 · 실제 로그인·문자 발송·AI 영상 생성 미연동</span>
         <SyncDot />
       </div>
       <div className="entry-in">

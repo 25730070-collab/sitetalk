@@ -51,7 +51,6 @@ function Shell({ children, foot, lang, stage, onLang }: { children: React.ReactN
         <span className="row gap-8 grow" style={{ minWidth: 0 }}>
           <span className="logo-dot" aria-hidden />
           <b style={{ letterSpacing: '-0.01em' }}>SITETALK</b>
-          <span className="t-xs t-gray ellipsis" style={{ minWidth: 0 }}>{t(UI.todayEdu, lang)}</span>
         </span>
         {onLang && (
           <button className="btn btn-ghost btn-sm" onClick={onLang} aria-label="언어 변경 / Change language">

@@ -262,6 +262,7 @@ export const VideoPlayer = React.forwardRef<PlayerHandle, {
                 setMuted(Number(e.target.value) === 0);
               }}
               aria-label="음량"
+              className="vol"
               style={{ width: 60, accentColor: '#F5A623' }}
             />
             <button onClick={() => setSubs((s) => !s)} aria-label="자막 켜기/끄기" aria-pressed={subs}>
