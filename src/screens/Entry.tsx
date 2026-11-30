@@ -110,7 +110,7 @@ export function SplitScreen() {
             <WorkerFollower />
           </RouterProvider>
         </div>
-        <div className="split-col">
+        <div className="split-col admin">
           <span className="lbl">③ 원청 관리자 대시보드 (PC)</span>
           <div className="adm-frame">
             <RouterProvider initial={{ name: 'admin' }} sync={false}>
