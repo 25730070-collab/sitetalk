@@ -499,7 +499,7 @@ export function AnalysisScreen({ param }: { param?: string }) {
           {hazards.length === 0 && <Empty icon={<LuCircleAlert size={26} />} title="등록된 위험 요소가 없습니다" desc="‘위험 요소 추가’로 직접 등록해 주세요." />}
           {hazards.map((h, i) => (
             <article key={h.id} id={`hz-${h.id}`} className={`hz ${sel === h.id ? 'sel' : ''}`} onClick={() => setSel(h.id)}>
-              <div className="row between">
+              <div className="row between hz-head">
                 <div className="row gap-8">
                   <span className="num">{i + 1}</span>
                   <Badge tone={h.type === 'FALL' ? 'danger' : h.type === 'ENTRAPMENT' ? 'info' : 'gray'}>
@@ -542,7 +542,7 @@ export function AnalysisScreen({ param }: { param?: string }) {
                   </div>
                 ))}
               </div>
-              <div className="row">
+              <div className="row hz-acts">
                 <button className="btn btn-line btn-sm" onClick={(e) => (e.stopPropagation(), setEdit(h))}>
                   <LuPencil size={14} /> 수정
                 </button>
@@ -552,9 +552,8 @@ export function AnalysisScreen({ param }: { param?: string }) {
                 <button className={`btn btn-sm ${h.reviewedAt ? 'btn-line' : 'btn-dark'}`} aria-pressed={!!h.reviewedAt} onClick={(e) => (e.stopPropagation(), review(h))}>
                   <LuCheck size={14} /> {h.reviewedAt ? '확인 취소' : '현장 확인'}
                 </button>
-                <span className="grow" />
-                <button className="btn btn-ghost btn-sm" onClick={(e) => (e.stopPropagation(), del(h))} aria-label={`위험 요소 ${i + 1} 삭제`} style={{ color: 'var(--danger)' }}>
-                  <LuTrash2 size={16} /> 삭제
+                <button className="btn btn-ghost btn-sm hz-del" onClick={(e) => (e.stopPropagation(), del(h))} aria-label={`위험 요소 ${i + 1} 삭제`} title="삭제" style={{ color: 'var(--danger)' }}>
+                  <LuTrash2 size={18} />
                 </button>
               </div>
             </article>

@@ -197,6 +197,12 @@ img { max-width: 100%; }
 
 /* ───────── 위험 카드 ───────── */
 .hz { border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+/* 위험 요소 카드 버튼 줄: 좁은 화면에서도 삭제 버튼이 카드 밖으로 밀리지 않게 */
+.hz-head { flex-wrap: wrap; row-gap: 6px; }
+.hz-head > :last-child { margin-left: auto; }
+.hz-acts { flex-wrap: wrap; gap: 6px; }
+.hz-acts .btn-sm { padding: 0 10px; gap: 5px; }
+.hz-acts .hz-del { margin-left: auto; padding: 0 8px; }
 .hz.sel { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--orange); }
 .hz .num { width: 24px; height: 24px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 800; display: grid; place-items: center; flex: none; }
 .act-id { font-family: ui-monospace, Menlo, monospace; font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--muted); color: var(--ink-2); white-space: nowrap; }
