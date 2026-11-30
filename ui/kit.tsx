@@ -4,7 +4,7 @@ import type { Lang } from '../types';
 import { useSyncState } from '../services/sync';
 
 // ───────────────────────── 라우터 (해시 동기화 / 독립 인스턴스 지원) ─────────────────────────
-export const ROUTES = ['start', 'split', 'f-home', 'f-records', 'f-settings', 'f-session', 'f-capture', 'f-analysis', 'f-script', 'f-lang', 'f-video', 'f-approve', 'f-share', 'w', 'admin', 'admin-sites', 'admin-workers', 'admin-risk', 'admin-reports'] as const;
+export const ROUTES = ['start', 'split', 'f-home', 'f-records', 'f-settings', 'f-session', 'f-capture', 'f-analysis', 'f-script', 'f-lang', 'f-video', 'f-approve', 'f-share', 'f-fixes', 'f-notices', 'w', 'admin', 'admin-sites', 'admin-workers', 'admin-risk', 'admin-fixes', 'admin-reports', 'admin-notices'] as const;
 export type RouteName = (typeof ROUTES)[number];
 export interface Route {
   name: RouteName;

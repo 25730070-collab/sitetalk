@@ -676,6 +676,23 @@ export const LINES: Record<string, Tr> = {
 
 // 근로자 화면 UI 문구
 export const UI: Record<string, Tr> = {
+  // ── 5단계 추가 문구 (시연용 샘플 번역 · 원어민 검수 필요)
+  listenAgain: { ko: '이 문장 다시 듣기', vi: 'Nghe lại câu này', zh: '再听一遍这句', km: 'ស្តាប់ប្រយោគនេះម្ដងទៀត', ne: 'यो वाक्य फेरि सुन्नुहोस्', uz: 'Bu gapni qayta tinglash' },
+  voiceSpeed: { ko: '음성 속도', vi: 'Tốc độ giọng nói', zh: '语速', km: 'ល្បឿនសំឡេង', ne: 'आवाजको गति', uz: 'Ovoz tezligi' },
+  subSize: { ko: '자막 크기', vi: 'Cỡ phụ đề', zh: '字幕大小', km: 'ទំហំអក្សររត់', ne: 'उपशीर्षकको आकार', uz: 'Subtitr hajmi' },
+  noVoice: { ko: '이 기기에는 이 언어 음성이 없습니다. 자막을 읽어 주세요.', vi: 'Thiết bị này không có giọng đọc cho ngôn ngữ này. Vui lòng đọc phụ đề.', zh: '此设备没有该语言的语音，请阅读字幕。', km: 'ឧបករណ៍នេះមិនមានសំឡេងភាសានេះទេ។ សូមអានអក្សររត់។', ne: 'यो उपकरणमा यो भाषाको आवाज छैन। कृपया उपशीर्षक पढ्नुहोस्।', uz: "Bu qurilmada ushbu til uchun ovoz yo'q. Iltimos, subtitrni o'qing." },
+  answerIs: { ko: '정답', vi: 'Đáp án đúng', zh: '正确答案', km: 'ចម្លើយត្រឹមត្រូវ', ne: 'सही उत्तर', uz: "To'g'ri javob" },
+  review: { ko: '문항별 해설', vi: 'Giải thích từng câu', zh: '逐题解析', km: 'ការពន្យល់តាមសំណួរ', ne: 'प्रश्नअनुसार व्याख्या', uz: "Savollar bo'yicha izoh" },
+  signMeaning: {
+    ko: '서명하면 오늘 교육 영상을 보고 퀴즈를 통과했으며, 위험 요소와 안전 수칙을 이해했다는 뜻입니다.',
+    vi: 'Ký tên nghĩa là bạn đã xem video đào tạo hôm nay, đạt bài kiểm tra và hiểu các mối nguy cùng quy tắc an toàn.',
+    zh: '签名表示您已观看今天的培训视频、通过测验，并理解了危险因素和安全守则。',
+    km: 'ការចុះហត្ថលេខាមានន័យថា អ្នកបានមើលវីដេអូបណ្ដុះបណ្ដាលថ្ងៃនេះ ប្រឡងជាប់ ហើយយល់ពីគ្រោះថ្នាក់ និងវិធានសុវត្ថិភាព។',
+    ne: 'हस्ताक्षर गर्नुको अर्थ तपाईंले आजको तालिम भिडियो हेर्नुभयो, क्विज पास गर्नुभयो र खतरा तथा सुरक्षा नियम बुझ्नुभयो।',
+    uz: "Imzo qo'yish bugungi o'quv videosini ko'rganingiz, testdan o'tganingiz va xavf hamda xavfsizlik qoidalarini tushunganingizni bildiradi.",
+  },
+  signConfirm: { ko: '이대로 서명을 제출할까요?', vi: 'Gửi chữ ký này?', zh: '确认提交签名吗？', km: 'ដាក់ស្នើហត្ថលេខានេះឬ?', ne: 'यो हस्ताक्षर पेश गर्ने?', uz: 'Ushbu imzoni yuborasizmi?' },
+  rewrite: { ko: '다시 쓰기', vi: 'Viết lại', zh: '重新签名', km: 'សរសេរឡើងវិញ', ne: 'फेरि लेख्नुहोस्', uz: 'Qayta yozish' },
   chooseLang: { ko: '언어를 선택하세요', vi: 'Chọn ngôn ngữ', zh: '请选择语言', km: 'សូមជ្រើសរើសភាសា', ne: 'भाषा छान्नुहोस्', uz: 'Tilni tanlang' },
   whoAreYou: { ko: '이름을 선택하세요', vi: 'Chọn tên của bạn', zh: '请选择您的姓名', km: 'សូមជ្រើសរើសឈ្មោះរបស់អ្នក', ne: 'आफ्नो नाम छान्नुहोस्', uz: 'Ismingizni tanlang' },
   todayEdu: { ko: '오늘의 안전교육', vi: 'Đào tạo an toàn hôm nay', zh: '今日安全教育', km: 'ការបណ្ដុះបណ្ដាលសុវត្ថិភាពថ្ងៃនេះ', ne: 'आजको सुरक्षा तालिम', uz: "Bugungi xavfsizlik mashg'uloti" },

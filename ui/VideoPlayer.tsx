@@ -1,7 +1,7 @@
 // 30초 교육 영상 '시뮬레이션' 플레이어 — 일러스트 장면 + 자막 + (기기에 음성이 있으면) 음성 안내.
 // 실제 생성 영상 파일이 아니며 화면에 'AI 생성 영상(시뮬레이션)'으로 표시한다.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { LuPause, LuPlay, LuRotateCcw, LuVolume2, LuVolumeX, LuCaptions, LuCaptionsOff } from 'react-icons/lu';
+import { LuPause, LuPlay, LuRotateCcw, LuVolume2, LuVolumeX, LuCaptions, LuCaptionsOff, LuRepeat } from 'react-icons/lu';
 import type { ForeignLang, Lang, TBMSession } from '../types';
 import { UI, langInfo, lineText, t as tt, workType, floorLabel } from '../data/library';
 import { Scene } from './Art';
@@ -17,6 +17,66 @@ function voiceFor(lang: Lang) {
   } catch {
     return undefined;
   }
+}
+
+// 근로자 기기별 보기·듣기 설정 (이 기기 브라우저에만 저장)
+type Rate = 0.8 | 1 | 1.2;
+type SubSize = 'm' | 'l' | 'xl';
+const PREF_KEY = 'sitetalk:wpref';
+function loadPref(): { rate: Rate; sub: SubSize } {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
+    return { rate: [0.8, 1, 1.2].includes(p.rate) ? p.rate : 1, sub: ['m', 'l', 'xl'].includes(p.sub) ? p.sub : 'm' };
+  } catch {
+    return { rate: 1, sub: 'm' };
+  }
+}
+function savePref(p: { rate: Rate; sub: SubSize }) {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify(p));
+  } catch {
+    /* 저장 불가 환경: 이번 화면에서만 적용 */
+  }
+}
+/** 음성 안내 가능 여부: 기기에 음성합성이 없거나 해당 언어 음성이 없으면 솔직하게 자막 안내로 대체 */
+type VoiceState = 'checking' | 'ok' | 'none' | 'unsupported';
+function useVoiceState(lang: Lang, enabled: boolean): VoiceState {
+  const [st, setSt] = useState<VoiceState>('checking');
+  useEffect(() => {
+    if (!enabled) return;
+    let synth: SpeechSynthesis | undefined;
+    try {
+      synth = window.speechSynthesis;
+    } catch {
+      synth = undefined;
+    }
+    if (!synth || typeof window.SpeechSynthesisUtterance === 'undefined') {
+      setSt('unsupported');
+      return;
+    }
+    const check = () => setSt(voiceFor(lang) ? 'ok' : 'none');
+    if ((synth.getVoices?.() ?? []).length) {
+      check();
+      return;
+    }
+    setSt('checking');
+    const on = () => check();
+    try {
+      synth.addEventListener?.('voiceschanged', on);
+    } catch {
+      /* ignore */
+    }
+    const tmo = setTimeout(check, 1500); // 음성 목록이 끝내 오지 않으면 '없음'으로 판단
+    return () => {
+      clearTimeout(tmo);
+      try {
+        synth?.removeEventListener?.('voiceschanged', on);
+      } catch {
+        /* ignore */
+      }
+    };
+  }, [lang, enabled]);
+  return st;
 }
 
 export interface PlayerHandle {
@@ -37,7 +97,9 @@ export const VideoPlayer = React.forwardRef<PlayerHandle, {
   onStart?: () => void;
   onComplete?: () => void;
   doneSlot?: React.ReactNode;
-}>(function VideoPlayer({ session, lang, langs, onLangChange, restrictSeek, tts = true, compact, startAt = 0, stopAt, autoPlay, onStart, onComplete, doneSlot }, ref) {
+  /** 근로자 화면: 음성 속도 · 자막 크기 · 문장 다시 듣기 설정 표시 */
+  prefs?: boolean;
+}>(function VideoPlayer({ session, lang, langs, onLangChange, restrictSeek, tts = true, compact, startAt = 0, stopAt, autoPlay, onStart, onComplete, doneSlot, prefs }, ref) {
   const scenes = session.video.scenes;
   const dur = session.video.durationSec || 30;
   const [t, setT] = useState(startAt);
@@ -48,6 +110,13 @@ export const VideoPlayer = React.forwardRef<PlayerHandle, {
   const [subs, setSubs] = useState(true);
   const [ended, setEnded] = useState(false);
   const [noVoice, setNoVoice] = useState(false);
+  const [pref, setPref] = useState(loadPref);
+  const voice = useVoiceState(lang, tts);
+  const updPref = (p: Partial<typeof pref>) => {
+    const n = { ...pref, ...p };
+    setPref(n);
+    savePref(n);
+  };
   const maxRef = useRef(startAt);
   const tRef = useRef(startAt);
   const lastScene = useRef<string>('');
@@ -72,25 +141,38 @@ export const VideoPlayer = React.forwardRef<PlayerHandle, {
     if (!playing || !scene || lastScene.current === scene.id) return;
     lastScene.current = scene.id;
     if (!tts || muted) return;
+    speak(text);
+  }, [scene?.id, playing]); // eslint-disable-line
+
+  function speak(line: string) {
     try {
       const synth = window.speechSynthesis;
-      if (!synth) return;
+      if (!synth) {
+        setNoVoice(true);
+        return false;
+      }
       const v = voiceFor(lang);
       if (!v) {
         setNoVoice(true);
-        return;
+        return false;
       }
       synth.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = v;
+      const u = new SpeechSynthesisUtterance(line);
+      try {
+        u.voice = v;
+      } catch {
+        /* 일부 브라우저는 voice 지정 불가 — lang으로 대체 */
+      }
       u.lang = v.lang;
       u.volume = vol;
-      u.rate = 1.0;
+      u.rate = pref.rate;
       synth.speak(u);
+      return true;
     } catch {
       setNoVoice(true);
+      return false;
     }
-  }, [scene?.id, playing]); // eslint-disable-line
+  }
 
   useEffect(() => () => {
     cancelAnimationFrame(raf.current);
@@ -207,7 +289,7 @@ export const VideoPlayer = React.forwardRef<PlayerHandle, {
           </div>
         )}
         {subs && started && text && (
-          <div className="sub" aria-live="polite">
+          <div className={`sub sz-${pref.sub}`} aria-live="polite">
             <p lang={langInfo(lang).tts}>{text}</p>
             {ko && (
               <span className="ko">
@@ -280,9 +362,38 @@ export const VideoPlayer = React.forwardRef<PlayerHandle, {
           ))}
         </div>
       )}
-      {noVoice && !muted && tts && (
-        <p className="t-xs t-gray" role="note">
-          이 기기에 {langInfo(lang).name} 음성이 없어 자막으로 안내합니다.
+      {prefs && (
+        <div className="vp-prefs" role="group" aria-label="보기·듣기 설정">
+          <button className="btn btn-line btn-sm" disabled={!tts || voice !== 'ok' || !text || !started} onClick={() => speak(text)} aria-label={`${tt(UI.listenAgain, lang)} (이 문장 다시 듣기)`}>
+            <LuRepeat size={16} /> {tt(UI.listenAgain, lang)}
+          </button>
+          <div className="vp-pref">
+            <span className="t-xs t-gray">{tt(UI.voiceSpeed, lang)}</span>
+            <div className="seg" role="group" aria-label="음성 속도">
+              {([0.8, 1, 1.2] as Rate[]).map((r) => (
+                <button key={r} aria-pressed={pref.rate === r} onClick={() => updPref({ rate: r })} disabled={!tts || voice !== 'ok'}>
+                  {r}×
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="vp-pref">
+            <span className="t-xs t-gray">{tt(UI.subSize, lang)}</span>
+            <div className="seg" role="group" aria-label="자막 크기">
+              {(['m', 'l', 'xl'] as SubSize[]).map((z, i) => (
+                <button key={z} aria-pressed={pref.sub === z} onClick={() => updPref({ sub: z })} aria-label={['보통', '크게', '아주 크게'][i]}>
+                  <span style={{ fontSize: [13, 16, 19][i], fontWeight: 700 }}>가</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {tts && !muted && (noVoice || voice === 'none' || voice === 'unsupported') && (
+        <p className="t-xs t-gray vp-novoice" role="note">
+          {tt(UI.noVoice, lang)}
+          {lang !== 'ko' && ` · 이 기기에 ${langInfo(lang).name} 음성이 없어 자막으로 안내합니다.`}
+          {voice === 'unsupported' && ' (이 브라우저는 음성 합성을 지원하지 않습니다)'}
         </p>
       )}
     </div>

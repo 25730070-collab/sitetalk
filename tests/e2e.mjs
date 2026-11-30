@@ -121,7 +121,7 @@ await page.getByRole('dialog').getByRole('button', { name: '승인 및 발송' }
 await page.waitForSelector('text=최종 승인 완료');
 const qrText = await page.locator('svg[data-qr]').getAttribute('data-qr');
 log('9 share ok, link:', qrText);
-await page.locator('.qr-box svg').screenshot({ path: `${SHOTS}/qr.png` });
+await page.locator('.qr-box svg[data-qr]').screenshot({ path: `${SHOTS}/qr.png` });
 await shot(page, '09-share');
 
 // 10. 근로자 화면(같은 브라우저 다른 탭 = 같은 기기)
@@ -206,6 +206,8 @@ await w.mouse.move(box.x + 200, box.y + 150, { steps: 6 });
 await w.mouse.up();
 await shot(w, '16-worker-sign');
 await w.locator('.m-foot button').click();
+// 5단계: 제출 전 서명 확인 창 (서명의 의미 안내)
+await w.locator('[data-sign-confirm]').click();
 await w.waitForSelector('text=Bạn đã hoàn thành đào tạo an toàn.');
 await w.waitForSelector('text=안전교육이 완료되었습니다.');
 await shot(w, '17-worker-done');

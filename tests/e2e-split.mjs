@@ -66,6 +66,7 @@ await p.mouse.down();
 for (let i = 0; i < 16; i++) await p.mouse.move(box.x + 30 + i * 16, box.y + 100 + Math.cos(i) * 40, { steps: 2 });
 await p.mouse.up();
 await W.locator('.m-foot button').click();
+await W.locator('[data-sign-confirm]').click(); // 5단계: 서명 확인 창
 await W.locator('text=Bạn đã hoàn thành').waitFor();
 log('worker completed 3/3');
 await p.waitForTimeout(600);

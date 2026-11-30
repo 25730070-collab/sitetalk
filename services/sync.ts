@@ -53,7 +53,12 @@ function write(path: string, body: Record<string, unknown>) {
 const ID_RE = /^TBM-\d{6}-[A-Z0-9]{4}$/;
 
 function slimSession(s: TBMSession): TBMSession {
-  return { ...s, photos: s.photos.map((p) => ({ ...p, src: p.src === 'demo:scaffold' ? p.src : 'omitted' })) };
+  return {
+    ...s,
+    photos: s.photos.map((p) => ({ ...p, src: p.src === 'demo:scaffold' ? p.src : 'omitted' })),
+    // 조치 사진은 용량이 커서 기기 간 동기화에서는 빼고 상태·내용만 보낸다
+    hazards: s.hazards.map((h) => (h.fix?.photo && h.fix.photo.startsWith('data:') ? { ...h, fix: { ...h.fix, photo: 'omitted' } } : h)),
+  };
 }
 
 function validSession(x: any): x is TBMSession {

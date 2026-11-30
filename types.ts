@@ -63,6 +63,35 @@ export interface Hazard {
   source: HazardSource;
   templateId?: string;
   edited?: boolean;
+  /** 반장 현장 확인(검토) 시각 — 없으면 '검토 전'. AI 제안과 사람이 확인한 결과를 구분하기 위함 */
+  reviewedAt?: number;
+  reviewedBy?: string;
+  /** 위험 조치 추적 — 없으면 '조치 전'으로 본다 (기존 데이터 호환) */
+  fix?: HazardFix;
+}
+
+/** 위험 조치 상태: 조치 전 → 조치 진행 중 → 조치 완료 (원청 확인 시 최종 확인) / 재확인 필요 */
+export type FixStatus = 'TODO' | 'IN_PROGRESS' | 'DONE' | 'RECHECK';
+export interface FixLog {
+  at: number;
+  by: string;
+  text: string;
+  /** 기록 종류(알림 계산용). 예전 기록에는 없어서 text로 추정한다 */
+  kind?: 'save' | 'request' | 'confirm' | 'recheck';
+  status?: FixStatus;
+}
+export interface HazardFix {
+  status: FixStatus;
+  assignee?: string; // 조치 담당자
+  note?: string; // 조치 내용
+  photo?: string; // 조치 완료 사진 (압축 dataURL 또는 'demo:fix' / 'omitted')
+  doneAt?: number; // 조치 완료 시각
+  requestedAt?: number; // 원청 조치 요청 시각
+  reviewer?: string; // 최종 확인자 (원청)
+  reviewedAt?: number; // 최종 확인 시각
+  recheckReason?: string;
+  log: FixLog[];
+  updatedAt: number;
 }
 
 export type SceneKey = string;
@@ -187,6 +216,11 @@ export interface TBMSession {
   targets: string[]; // worker ids
   approval?: Approval;
   distributedAt?: number;
+  /** 근로자 링크 유효기간 (없으면 승인일 23:59) */
+  linkExpiresAt?: number;
+  /** 링크 재발급 차수 — 재발급하면 이전 링크는 이 기기·동기화 서버 기준으로 무효 */
+  linkVersion?: number;
+  linkReissuedAt?: number;
   createdAt: number;
   updatedAt: number;
   seeded?: boolean;
@@ -232,4 +266,11 @@ export interface DB {
   settings: Settings;
   draftId: string | null;
   seededAt: number;
+  /** 데모 세션에 위험 조치 예시 상태를 채웠는지 (기존 저장 데이터 변환용) */
+  fixSeeded?: boolean;
+  /** 알림함 '모두 읽음' 시각 (역할별) */
+  noticeSeen?: Partial<Record<NoticeRole, number>>;
+  /** 하나씩 열어 본 알림 ID */
+  noticeRead?: string[];
 }
+export type NoticeRole = 'foreman' | 'admin';

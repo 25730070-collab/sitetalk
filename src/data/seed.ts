@@ -1,5 +1,5 @@
 // 데모 데이터 — 화면 곳곳에 '데모 데이터'로 표시된다. 실제 현장·인물 정보가 아니다.
-import type { DB, EducationRecord, Site, TBMSession, User, Worker, WorkTypeId, ForeignLang, QuizAttempt } from '../types';
+import type { DB, EducationRecord, Hazard, HazardFix, Site, TBMSession, User, Worker, WorkTypeId, ForeignLang, QuizAttempt } from '../types';
 import { buildQuiz, buildScript, buildVideo, demoHazards, deriveStatus, sessionTitle } from '../services/generator';
 import { dayOffset, rng, ymd, yymmdd } from '../lib/util';
 
@@ -76,9 +76,72 @@ const SITE_PLAN: Record<string, { work: WorkTypeId; floor: number | null }[]> = 
   ],
 };
 
+// ───────────── 위험 조치 예시 상태 (데모) ─────────────
+// 오래된 교육일수록 조치가 끝나 원청 확인까지 받은 상태, 최근 교육일수록 조치 전·진행 중이 섞인다.
+// 사진은 실제 사진이 아니라 'demo:fix' 자리표시로 저장되어 화면에 '데모 조치 사진'으로 표시된다.
+const FIX_NOTE: Record<string, string> = {
+  FALL: '안전난간·개구부 덮개 설치 확인, 안전대 걸이 위치 표시',
+  ENTRAPMENT: '회전부 방호덮개 부착, 정비 시 전원 차단 표지 설치',
+  CRUSHING: '자재 적재 높이 제한 표시, 신호수 배치 및 작업 반경 통제',
+};
+export function seedFix(h: Hazard, i: number, dayIdx: number, siteId: string, foremanName: string, created: number): Hazard {
+  const at = (min: number) => created + min * 60_000;
+  const admin = USERS.find((u) => u.role === 'ADMIN')!.name;
+  const who = foremanName;
+  let fix: HazardFix | undefined;
+  if (dayIdx <= -3 || (dayIdx === -2 && i === 0)) {
+    const reviewed = !(dayIdx === -3 && i === 1);
+    fix = {
+      status: 'DONE',
+      assignee: who,
+      note: FIX_NOTE[h.type],
+      photo: 'demo:fix',
+      doneAt: at(150),
+      reviewer: reviewed ? admin : undefined,
+      reviewedAt: reviewed ? at(240) : undefined,
+      log: [
+        { at: at(40), by: who, text: `조치 진행 중 · 담당 ${who}` },
+        { at: at(150), by: who, text: `조치 완료 · 담당 ${who}` },
+        ...(reviewed ? [{ at: at(240), by: admin, text: '최종 확인' }] : []),
+      ],
+      updatedAt: reviewed ? at(240) : at(150),
+    };
+  } else if (dayIdx === -2 || (dayIdx === -1 && i === 0)) {
+    fix = { status: 'IN_PROGRESS', assignee: who, note: FIX_NOTE[h.type], log: [{ at: at(40), by: who, text: `조치 진행 중 · 담당 ${who}` }], updatedAt: at(40) };
+  } else if (dayIdx === -1 && i === 1 && siteId === 'site-incheon') {
+    fix = {
+      status: 'RECHECK',
+      assignee: who,
+      note: FIX_NOTE[h.type],
+      photo: 'demo:fix',
+      recheckReason: '완료 사진에 조치 부위가 보이지 않음',
+      log: [
+        { at: at(90), by: who, text: `조치 완료 · 담당 ${who}` },
+        { at: at(200), by: admin, text: '재확인 요청 · 완료 사진에 조치 부위가 보이지 않음' },
+      ],
+      updatedAt: at(200),
+    };
+  }
+  return fix ? { ...h, fix } : h;
+}
+/** 조치 기능 이전에 저장된 데모 데이터에 예시 조치 상태를 채운다 (사용자가 만든 교육은 건드리지 않음) */
+export function migrateFixes(db: DB): DB {
+  if (db.fixSeeded) return db;
+  const base = Date.parse(ymd(db.seededAt));
+  return {
+    ...db,
+    fixSeeded: true,
+    sessions: db.sessions.map((s) => {
+      if (!s.seeded || s.hazards.some((h) => h.fix)) return s;
+      const dayIdx = Math.round((Date.parse(s.date) - base) / 86_400_000);
+      return { ...s, hazards: s.hazards.map((h, i) => seedFix(h, i, dayIdx, s.siteId, s.foremanName, s.createdAt)) };
+    }),
+  };
+}
+
 function makeSession(siteId: string, foremanName: string, dayIdx: number, plan: { work: WorkTypeId; floor: number | null }, n: number): TBMSession {
   const created = dayOffset(dayIdx, 7, 10 + n);
-  const hazards = demoHazards(plan.work);
+  const hazards = demoHazards(plan.work).map((h, i) => seedFix(h, i, dayIdx, siteId, foremanName, created));
   const script = buildScript({ workType: plan.work, hazards });
   const video = buildVideo({ workType: plan.work, hazards }, script);
   const quiz = buildQuiz({ hazards }, 2);
@@ -196,5 +259,6 @@ export function buildSeed(): DB {
     settings: { passMark: 2, tts: true, aiMode: 'DEMO' },
     draftId: null,
     seededAt: Date.now(),
+    fixSeeded: true,
   };
 }

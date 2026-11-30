@@ -40,6 +40,13 @@ export const newSessionId = (d: Date | number = new Date()) => {
   return `TBM-${yymmdd(d)}-${r}`;
 };
 
+/** 그날 23:59:59 */
+export function endOfDay(t: number) {
+  const d = new Date(t);
+  d.setHours(23, 59, 59, 999);
+  return d.getTime();
+}
+
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export const ACCEPT_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 

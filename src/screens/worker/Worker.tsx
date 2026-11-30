@@ -6,12 +6,13 @@ import { useDB, getSession, upsertRecord, addRemoteSession, getRecord } from '..
 import { Badge, DemoBar, Flag, Modal, StepIndicator, toast, useBusy, useRouter } from '../../ui/kit';
 import { LANGS, UI, langInfo, lineText, t, workType } from '../../data/library';
 import { sceneForAction, sortHazards } from '../../services/generator';
-import { decodeSnapshot } from '../../lib/link';
+import { checkLink, decodeSnapshot } from '../../lib/link';
 import { fetchRemoteSession, useSyncState } from '../../services/sync';
 import { fmtDateTime, ymd, uid } from '../../lib/util';
 import { VideoPlayer, type PlayerHandle } from '../../ui/VideoPlayer';
 import { QuizArt } from '../../ui/Art';
 import type { ForeignLang, Lang, QuizAttempt, TBMSession } from '../../types';
+import { LogoMark } from '../../ui/Logo';
 
 type Stage = 'lang' | 'who' | 'intro' | 'video' | 'quiz' | 'result' | 'sign' | 'done';
 const ID_RE = /^(TBM-\d{6}-[A-Z0-9]{3,6})(?:-(v1-[0-9a-z-]*))?$/;
@@ -49,7 +50,7 @@ function Shell({ children, foot, lang, stage, onLang }: { children: React.ReactN
       <DemoBar text="데모 · 본인 인증 없이 이름을 선택합니다" />
       <header className="m-head" style={{ paddingLeft: 16 }}>
         <span className="row gap-8 grow" style={{ minWidth: 0 }}>
-          <span className="logo-dot" aria-hidden />
+          <LogoMark size={24} />
           <b style={{ letterSpacing: '-0.01em' }}>SITETALK</b>
         </span>
         {onLang && (
@@ -122,6 +123,25 @@ export function WorkerApp({ param }: { param?: string }) {
     );
   if (state === 'draft' || s.status === 'DRAFT')
     return <Center icon={<LuClock size={26} />} title="아직 승인되지 않은 교육입니다" desc="안전관리 책임자의 최종 승인 후에 교육을 받을 수 있습니다. · Not approved yet" />;
+  // 링크 유효기간 · 재발급 확인 (만료·재발급된 링크로는 교육을 진행할 수 없다)
+  const lc = checkLink(s, parsed?.snap);
+  if (!lc.ok)
+    return (
+      <Center
+        icon={<LuClock size={26} />}
+        title={lc.reason === 'expired' ? '교육 링크가 만료되었습니다' : '새 링크로 바뀐 교육입니다'}
+        desc={
+          lc.reason === 'expired'
+            ? `이 링크는 ${fmtDateTime(lc.exp)}까지 사용할 수 있었습니다. 반장님께 새 QR 코드를 요청해 주세요. · This link has expired.`
+            : '반장님이 링크를 다시 발급해 이전 링크는 사용할 수 없습니다. 새 QR 코드를 받아 주세요. · This link was replaced.'
+        }
+      >
+        <Badge tone="line">{s.id}</Badge>
+        <p className="t-xs t-gray" style={{ textAlign: 'center' }}>
+          이미 이수를 마쳤다면 기록은 반장 앱에 그대로 남아 있습니다.
+        </p>
+      </Center>
+    );
   return <WorkerFlow s={s} offline={state === 'offline'} />;
 }
 
@@ -339,6 +359,7 @@ function WorkerFlow({ s, offline }: { s: TBMSession; offline: boolean }) {
           onLangChange={(l) => setLang(l)}
           restrictSeek={!rec.watched}
           tts={db.settings.tts}
+          prefs
           onStart={() => !rec.videoStartedAt && upsertRecord(s.id, worker.id, () => ({ videoStartedAt: Date.now() }))}
           onComplete={() => upsertRecord(s.id, worker.id, (r) => ({ watched: true, watchedAt: r.watchedAt ?? Date.now(), videoStartedAt: r.videoStartedAt ?? Date.now() }))}
         />
@@ -400,6 +421,26 @@ function WorkerFlow({ s, offline }: { s: TBMSession; offline: boolean }) {
             ))}
           </div>
           <p className="t-xs t-gray">통과 기준 {s.quiz?.passMark ?? 2}/3</p>
+          <section className="col gap-8" style={{ width: '100%' }} aria-label="문항별 해설">
+            <h2 className="t-h3" style={{ textAlign: 'left' }}>
+              {t(UI.review, lang)}
+              {ko && <span className="t-sm t-gray"> · {UI.review.ko}</span>}
+            </h2>
+            <ol className="q-review">
+              {(s.quiz?.questions ?? []).map((q, i) => (
+                <li key={q.id} className={last.correct[i] ? 'ok' : 'ng'}>
+                  <span className="hd">
+                    <span className={`badge ${last.correct[i] ? 'badge-safe' : 'badge-danger'}`}>
+                      {i + 1}. {last.correct[i] ? 'O' : 'X'}
+                    </span>
+                    <span>{t(q.prompt, lang)}</span>
+                  </span>
+                  <span className="t-sm">{t(q.explain, lang)}</span>
+                  {ko && <span className="t-xs t-gray">{q.explain.ko}</span>}
+                </li>
+              ))}
+            </ol>
+          </section>
         </div>
       </Shell>
     );
@@ -453,8 +494,20 @@ function WorkerFlow({ s, offline }: { s: TBMSession; offline: boolean }) {
         <div className="sum-row">
           <span className="k">{t(UI.score, 'ko')}</span>
           <span className="v">
-            {rec.score ?? '-'}/3 · 통과
+            {rec.score ?? '-'}/{s.quiz?.questions.length ?? 3} · 통과
           </span>
+        </div>
+        <div className="sum-row">
+          <span className="k">영상 시청 완료</span>
+          <span className="v t-num">{rec.watchedAt ? fmtDateTime(rec.watchedAt) : '-'}</span>
+        </div>
+        <div className="sum-row">
+          <span className="k">퀴즈 응시</span>
+          <span className="v t-num">{rec.attempts.length}회</span>
+        </div>
+        <div className="sum-row">
+          <span className="k">서명 시각</span>
+          <span className="v t-num">{rec.signature ? fmtDateTime(rec.signature.signedAt) : '-'}</span>
         </div>
         <div className="sum-row">
           <span className="k">완료 시각</span>
@@ -564,7 +617,12 @@ function QuizStage({ s, lang, workerId, onLang, langModal, onDone }: { s: TBMSes
           {ko && <span className="ko">{correct ? `${UI.correct.ko} ${q.explain.ko}` : UI.wrong.ko}</span>}
           {!correct && (
             <>
+              <span className="t-sm t-bold" data-answer>
+                {t(UI.answerIs, lang)}: {q.kind === 'OX' ? `${q.answer === 0 ? 'O' : 'X'} (${t(q.options[q.answer].label!, lang)})` : String.fromCharCode(65 + q.answer)}
+                {ko && ` · ${UI.answerIs.ko}`}
+              </span>
               <span className="t-sm">{t(q.explain, lang)}</span>
+              {ko && <span className="t-xs t-gray">{q.explain.ko}</span>}
               {scene && (
                 <button className="btn btn-line btn-md" style={{ background: '#fff' }} onClick={() => setReplay({ start: scene.start, end: scene.end })}>
                   <LuPlay size={16} /> {t(UI.replayScene, lang)}
@@ -596,6 +654,7 @@ function SignStage({ s, lang, workerName, onLang, langModal, onSubmit }: { s: TB
   const lastP = useRef<{ x: number; y: number } | null>(null);
   const [err, setErr] = useState('');
   const [busy, run] = useBusy();
+  const [preview, setPreview] = useState<{ url: string; strokes: number } | null>(null);
   const ko = lang !== 'ko';
 
   useEffect(() => {
@@ -648,7 +707,8 @@ function SignStage({ s, lang, workerName, onLang, langModal, onSubmit }: { s: TB
       o.fillStyle = '#fff';
       o.fillRect(0, 0, out.width, out.height);
       o.drawImage(src, 0, 0, out.width, out.height);
-      onSubmit(out.toDataURL('image/png'), strokes);
+      // 바로 제출하지 않고 서명의 의미와 함께 한 번 더 확인받는다
+      setPreview({ url: out.toDataURL('image/png'), strokes });
     });
 
   return (
@@ -666,6 +726,14 @@ function SignStage({ s, lang, workerName, onLang, langModal, onSubmit }: { s: TB
       <div className="col gap-4">
         <h1 className="t-h2">{t(UI.signTitle, lang)}</h1>
         {ko && <p className="t-sm t-gray">{UI.signTitle.ko}</p>}
+      </div>
+      <div className="sign-mean" role="note" data-sign-meaning>
+        <span className="t-sm t-bold">{t(UI.signMeaning, lang)}</span>
+        {ko && <span className="t-xs t-gray">{UI.signMeaning.ko}</span>}
+        <ul>
+          <li>서명과 시각은 교육 이수 기록(TBM 일지·결과 보고서)에 남습니다.</li>
+          <li>데모: 본인 인증·공인 전자서명은 연동되지 않았습니다.</li>
+        </ul>
       </div>
       <div className="card-ivory col gap-4" style={{ background: '#fff', border: '1px solid var(--line)' }}>
         <span className="t-sm">
@@ -723,6 +791,37 @@ function SignStage({ s, lang, workerName, onLang, langModal, onSubmit }: { s: TB
           <LuCircleAlert size={18} /> {err}
         </div>
       )}
+      <Modal open={!!preview} onClose={() => setPreview(null)} label={t(UI.signConfirm, lang)}>
+        <h2 className="t-h2">{t(UI.signConfirm, lang)}</h2>
+        {ko && <p className="t-sm t-gray">{UI.signConfirm.ko}</p>}
+        {preview && <img className="sign-preview" src={preview.url} alt="제출할 서명" />}
+        <p className="t-sm">
+          <b>{workerName}</b> · {s.title} · {ymd().replace(/-/g, '.')}
+        </p>
+        <p className="t-xs t-gray">{t(UI.signMeaning, lang)}</p>
+        <div className="acts">
+          <button
+            className="btn btn-line btn-md"
+            onClick={() => {
+              setPreview(null);
+              clear();
+            }}
+          >
+            {t(UI.rewrite, lang)}
+          </button>
+          <button
+            className="btn btn-primary btn-md"
+            data-sign-confirm
+            onClick={() => {
+              const p = preview!;
+              setPreview(null);
+              onSubmit(p.url, p.strokes);
+            }}
+          >
+            {t(UI.submit, lang)}
+          </button>
+        </div>
+      </Modal>
     </Shell>
   );
 }

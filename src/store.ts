@@ -1,8 +1,9 @@
 // 전역 상태 + localStorage 영속화 + 같은 브라우저 탭 간 동기화.
 // 다른 기기 간 실시간 동기화는 sync.ts(클로드 아티팩트 db 기능이 있을 때만)에서 담당한다.
 import { useSyncExternalStore } from 'react';
-import type { DB, EducationRecord, ForeignLang, Settings, TBMSession } from './types';
-import { buildSeed, DB_VERSION } from './data/seed';
+import type { DB, EducationRecord, FixStatus, ForeignLang, HazardFix, NoticeRole, Settings, TBMSession } from './types';
+import { buildSeed, DB_VERSION, migrateFixes } from './data/seed';
+import { initialExpiry } from './lib/link';
 import { buildQuiz, deriveStatus } from './services/generator';
 import { newSessionId, uid, ymd } from './lib/util';
 
@@ -33,7 +34,7 @@ function load(): DB {
         // 날짜가 바뀌었고 사용자가 만든 세션이 없으면 데모 데이터를 오늘 기준으로 새로 만든다.
         const userMade = db.sessions.some((s) => !s.seeded);
         if (!userMade && ymd(db.seededAt) !== ymd()) return buildSeed();
-        return db;
+        return migrateFixes(db);
       }
     } catch {
       /* 손상된 데이터는 무시하고 새로 시작 */
@@ -44,6 +45,8 @@ function load(): DB {
 
 let state: DB = load();
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+// 이전 버전 데이터를 변환했다면 변환 결과를 바로 저장해 둔다
+if (state.fixSeeded && !(safeGet() ?? '').includes('"fixSeeded"')) queueMicrotask(() => persist());
 
 function prunePhotos(db: DB): DB {
   // 저장 공간 부족 시 오래된(배포 완료) 세션의 업로드 사진을 지운다(사진 자리에 안내 표시).
@@ -53,7 +56,13 @@ function prunePhotos(db: DB): DB {
   return {
     ...db,
     sessions: db.sessions.map((s) =>
-      keep.has(s.id) ? s : { ...s, photos: s.photos.map((p) => (p.src.startsWith('data:') ? { ...p, src: 'omitted', name: `${p.name} (저장공간 정리됨)` } : p)) },
+      keep.has(s.id)
+        ? s
+        : {
+            ...s,
+            photos: s.photos.map((p) => (p.src.startsWith('data:') ? { ...p, src: 'omitted', name: `${p.name} (저장공간 정리됨)` } : p)),
+            hazards: s.hazards.map((h) => (h.fix?.photo?.startsWith('data:') ? { ...h, fix: { ...h.fix, photo: 'omitted' } } : h)),
+          },
     ),
   };
 }
@@ -182,6 +191,8 @@ export function approveAndDistribute(id: string) {
     step: 'share',
     approval: { approverId: foreman.id, approverName: foreman.name, approverTitle: foreman.title, approvedAt: now, status: 'APPROVED' },
     distributedAt: now,
+    linkExpiresAt: initialExpiry(now),
+    linkVersion: 1,
     updatedAt: now,
   };
   const workers = state.workers;
@@ -254,6 +265,86 @@ export function requestRetrain(recordId: string) {
   const next = { ...r, retrainRequestedAt: Date.now(), updatedAt: Date.now() };
   setDB({ ...state, records: state.records.map((x) => (x.id === recordId ? next : x)) });
   remote.pushRecord?.(next);
+}
+
+/** 근로자 링크 재발급: 차수를 올려 이전 링크를 막고, 지금부터 24시간 유효한 새 링크를 만든다 */
+export function reissueLink(id: string, hours = 24) {
+  const s = getSession(id);
+  if (!s) throw new Error('교육을 찾을 수 없습니다.');
+  if (s.status !== 'DISTRIBUTED') throw new Error('승인·발송된 교육만 링크를 재발급할 수 있습니다.');
+  const now = Date.now();
+  const next: TBMSession = { ...s, linkVersion: (s.linkVersion ?? 1) + 1, linkExpiresAt: Math.ceil((now + hours * 3600_000) / 60000) * 60000, linkReissuedAt: now, updatedAt: now };
+  setDB({ ...state, sessions: state.sessions.map((x) => (x.id === id ? next : x)) });
+  remote.pushSession?.(next);
+  return next;
+}
+
+// ───────────── 위험 조치 추적 ─────────────
+export type FixAction =
+  | { kind: 'save'; status: Exclude<FixStatus, 'RECHECK'>; assignee: string; note: string; photo?: string; by: string }
+  | { kind: 'request'; by: string; text?: string }
+  | { kind: 'confirm'; by: string }
+  | { kind: 'recheck'; by: string; reason: string };
+
+/** 위험 조치 상태 변경. 조건이 맞지 않으면 Error를 던지고 아무것도 바꾸지 않는다. */
+export function updateHazardFix(sessionId: string, hazardId: string, a: FixAction): HazardFix {
+  const s = getSession(sessionId);
+  const h = s?.hazards.find((x) => x.id === hazardId);
+  if (!s || !h) throw new Error('위험 요소를 찾을 수 없습니다.');
+  if (s.status === 'DRAFT') throw new Error('승인 전 교육의 위험 요소는 조치를 기록할 수 없습니다.');
+  const now = Date.now();
+  const cur: HazardFix = h.fix ?? { status: 'TODO', log: [], updatedAt: 0 };
+  let next: HazardFix;
+  if (a.kind === 'save') {
+    const assignee = a.assignee.trim();
+    const note = a.note.trim();
+    if (a.status === 'DONE') {
+      if (!assignee) throw new Error('조치 담당자를 입력해 주세요.');
+      if (!note) throw new Error('조치 내용을 입력해 주세요.');
+      if (!a.photo) throw new Error('조치 완료 사진을 등록해 주세요.');
+    }
+    if (a.status === 'IN_PROGRESS' && !assignee) throw new Error('조치 담당자를 입력해 주세요.');
+    const label = { TODO: '조치 전', IN_PROGRESS: '조치 진행 중', DONE: '조치 완료' }[a.status];
+    next = {
+      ...cur,
+      status: a.status,
+      assignee: assignee || undefined,
+      note: note || undefined,
+      photo: a.photo,
+      doneAt: a.status === 'DONE' ? (cur.status === 'DONE' && cur.doneAt ? cur.doneAt : now) : undefined,
+      // 내용이 바뀌면 원청 확인은 다시 받아야 한다
+      reviewer: undefined,
+      reviewedAt: undefined,
+      recheckReason: a.status === 'DONE' ? undefined : cur.recheckReason,
+      log: [...cur.log, { at: now, by: a.by, text: `${label}${assignee ? ` · 담당 ${assignee}` : ''}`, kind: 'save', status: a.status }],
+      updatedAt: now,
+    };
+  } else if (a.kind === 'request') {
+    if (cur.status === 'DONE') throw new Error('이미 조치가 완료된 항목입니다.');
+    next = { ...cur, requestedAt: now, log: [...cur.log, { at: now, by: a.by, text: a.text || '조치 요청', kind: 'request' }], updatedAt: now };
+  } else if (a.kind === 'confirm') {
+    if (cur.status !== 'DONE') throw new Error('조치 완료된 항목만 확인할 수 있습니다.');
+    if (cur.reviewedAt) throw new Error('이미 최종 확인된 항목입니다.');
+    next = { ...cur, reviewer: a.by, reviewedAt: now, log: [...cur.log, { at: now, by: a.by, text: '최종 확인', kind: 'confirm', status: 'DONE' }], updatedAt: now };
+  } else {
+    if (!a.reason.trim()) throw new Error('재확인 사유를 입력해 주세요.');
+    next = { ...cur, status: 'RECHECK', reviewer: undefined, reviewedAt: undefined, recheckReason: a.reason.trim(), log: [...cur.log, { at: now, by: a.by, text: `재확인 요청 · ${a.reason.trim()}`, kind: 'recheck', status: 'RECHECK' }], updatedAt: now };
+  }
+  const ns: TBMSession = { ...s, hazards: s.hazards.map((x) => (x.id === hazardId ? { ...x, fix: next } : x)), updatedAt: now };
+  setDB({ ...state, sessions: state.sessions.map((x) => (x.id === sessionId ? ns : x)) });
+  remote.pushSession?.(ns);
+  return next;
+}
+
+// ───────────── 알림함 읽음 처리 (앱 안 기록만, 외부 발송 없음) ─────────────
+/** ids를 주면 그 알림만 읽음, 없으면 지금까지의 알림을 모두 읽음 처리 */
+export function markNoticesRead(role: NoticeRole, ids?: string[]) {
+  if (ids) {
+    const read = Array.from(new Set([...ids, ...(state.noticeRead ?? [])])).slice(0, 300);
+    setDB({ ...state, noticeRead: read });
+  } else {
+    setDB({ ...state, noticeSeen: { ...(state.noticeSeen ?? {}), [role]: Date.now() } });
+  }
 }
 
 export function setSettings(patch: Partial<Settings>) {

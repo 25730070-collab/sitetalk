@@ -10,6 +10,19 @@ import { compressImage, MAX_PHOTO_BYTES, uid } from '../../lib/util';
 import type { BBox, Hazard, HazardType, Severity, SitePhoto, TBMSession, WizardStep, WorkTypeId } from '../../types';
 
 export const WIZ_STEPS = ['촬영', '분석', '생성', '승인', '완료'];
+/** 위험 유형별 예상 피해 (일반적인 사고 양상 안내) */
+export const HARM: Record<HazardType, string> = { FALL: '떨어져 골절 등 중상', ENTRAPMENT: '손·팔이 끼여 부상', CRUSHING: '자재·장비에 깔려 중상' };
+/** 위험 요소 출처: AI 제안(데모/Claude) · 반장 직접 추가 · AI 제안을 반장이 수정 */
+export function SourceBadge({ h }: { h: Hazard }) {
+  if (h.source === 'MANUAL') return <Badge tone="line">반장 직접 추가</Badge>;
+  const ai = h.source === 'DEMO_AI' ? 'AI 제안 (데모 예시)' : 'AI 제안';
+  return (
+    <span className="row gap-4">
+      <Badge tone={h.edited ? 'line' : 'gray'}>{h.edited ? `${ai} → 반장 수정` : ai}</Badge>
+      {h.source === 'CLAUDE' && h.confidence !== null && <span className="t-xs t-gray">AI 자체 추정 {Math.round(h.confidence * 100)}%</span>}
+    </span>
+  );
+}
 const STEP_IDX: Record<WizardStep, number> = { capture: 0, analysis: 1, script: 2, lang: 2, video: 2, approve: 3, share: 4 };
 const ORDER: WizardStep[] = ['capture', 'analysis', 'script', 'lang', 'video', 'approve', 'share'];
 
@@ -362,12 +375,18 @@ export function AnalysisScreen({ param }: { param?: string }) {
       toast('위험 요소를 삭제했습니다.');
     }
   };
+  const review = (h: Hazard) => {
+    updateSession(s.id, (x) => ({ hazards: x.hazards.map((y) => (y.id === h.id ? { ...y, reviewedAt: y.reviewedAt ? undefined : Date.now(), reviewedBy: y.reviewedAt ? undefined : x.foremanName } : y)) }));
+    toast(h.reviewedAt ? '확인을 취소했습니다.' : '현장 확인으로 표시했습니다.', h.reviewedAt ? 'info' : 'success');
+  };
   const confirmAll = () => {
     if (!s.hazards.length) {
       toast('위험 요소를 1개 이상 등록해 주세요.', 'error');
       return;
     }
-    updateSession(s.id, { hazardsConfirmedAt: Date.now() });
+    // 최종 확인: 반장이 결과 전체를 확인했다는 기록 (따로 확인하지 않은 항목도 이 시점에 확인 처리)
+    const now = Date.now();
+    updateSession(s.id, (x) => ({ hazardsConfirmedAt: now, hazards: x.hazards.map((y) => (y.reviewedAt ? y : { ...y, reviewedAt: now, reviewedBy: x.foremanName })) }));
     goStep(nav, s, 'script');
   };
   const reanalyze = async () => {
@@ -488,10 +507,32 @@ export function AnalysisScreen({ param }: { param?: string }) {
                   </Badge>
                   <Badge tone={h.severity === 'HIGH' ? 'danger' : h.severity === 'MEDIUM' ? 'warn' : 'safe'}>위험도 {SEVERITY[h.severity].ko}</Badge>
                 </div>
-                {h.source === 'MANUAL' ? <Badge tone="line">직접 추가</Badge> : h.confidence !== null && <span className="t-xs t-gray">{h.source === 'DEMO_AI' ? '데모 ' : ''}신뢰도 {Math.round(h.confidence * 100)}%</span>}
+                <SourceBadge h={h} />
               </div>
               <div className="t-h3">{h.where}</div>
-              {h.evidence && <p className="t-sm t-ink2">근거: {h.evidence}</p>}
+              <dl className="hz-dl">
+                {h.evidence && (
+                  <>
+                    <dt>위험 원인</dt>
+                    <dd>{h.evidence}</dd>
+                  </>
+                )}
+                <dt>예상 사고</dt>
+                <dd>
+                  {HAZARD_TYPES[h.type].ko} · {HARM[h.type]}
+                </dd>
+              </dl>
+              <div className={`hz-review ${h.reviewedAt ? 'ok' : ''}`}>
+                {h.reviewedAt ? (
+                  <>
+                    <LuCheck size={15} /> 반장 확인 완료 · {h.reviewedBy ?? s.foremanName}
+                  </>
+                ) : (
+                  <>
+                    <LuInfo size={15} /> 반장 검토 전 — 현장에서 위치와 위험도를 확인해 주세요
+                  </>
+                )}
+              </div>
               <div className="col gap-4">
                 <span className="t-xs t-gray t-bold">권장 확인 사항</span>
                 {h.actionIds.map((a) => (
@@ -507,6 +548,9 @@ export function AnalysisScreen({ param }: { param?: string }) {
                 </button>
                 <button className="btn btn-line btn-sm" onClick={(e) => (e.stopPropagation(), setDrawFor(h.id), setSel(h.id), window.scrollTo?.(0, 0))}>
                   <LuCrosshair size={14} /> 위치 지정
+                </button>
+                <button className={`btn btn-sm ${h.reviewedAt ? 'btn-line' : 'btn-dark'}`} aria-pressed={!!h.reviewedAt} onClick={(e) => (e.stopPropagation(), review(h))}>
+                  <LuCheck size={14} /> {h.reviewedAt ? '확인 취소' : '현장 확인'}
                 </button>
                 <span className="grow" />
                 <button className="btn btn-ghost btn-sm" onClick={(e) => (e.stopPropagation(), del(h))} aria-label={`위험 요소 ${i + 1} 삭제`} style={{ color: 'var(--danger)' }}>
@@ -638,6 +682,9 @@ function HazardEditor({ open, initial, onClose, onSave }: { open: boolean; initi
       actionIds: acts,
       templateId: !initial || typeChanged ? genericTemplate(type).id : base.templateId,
       edited: !!initial,
+      // 반장이 직접 추가·수정한 내용은 반장이 확인한 것이므로 검토 완료로 기록
+      reviewedAt: Date.now(),
+      reviewedBy: getDB().users.find((u) => u.role === 'FOREMAN')?.name,
     });
   };
   return (

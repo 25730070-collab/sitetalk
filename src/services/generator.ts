@@ -38,7 +38,7 @@ export function hazardFromTemplate(id: string, source: Hazard['source'] = 'DEMO_
     type: tp.type,
     where: tp.where,
     severity: tp.severity,
-    confidence: source === 'MANUAL' ? null : tp.confidence,
+    confidence: null, // 데모·직접 추가는 실제 신뢰도 값이 없으므로 표시하지 않는다
     evidence: tp.evidence,
     bbox: { ...tp.bbox },
     photoIndex: 0,

@@ -4,13 +4,35 @@ import { ACTIONS, HAZARD_TEMPLATES, LANGS, genericTemplate, hazardTemplate } fro
 import { WORKERS, SITES } from '../data/seed';
 import { buildQuiz, buildScript, buildVideo, sessionTitle } from '../services/generator';
 import type { Hazard, Severity, TBMSession, WorkTypeId } from '../types';
-import { ymd } from './util';
+import { endOfDay, ymd } from './util';
 import { inFrame } from '../services/platform';
 
 declare const __ARTIFACT_URL__: string;
 const WT: WorkTypeId[] = ['SCAFFOLD', 'HEIGHT', 'MATERIAL', 'FORKLIFT', 'EXCAVATION', 'REBAR', 'OTHER'];
 const SEV: Severity[] = ['HIGH', 'MEDIUM', 'LOW'];
 const b36 = (n: number, len = 0) => n.toString(36).padStart(len, '0');
+
+/** 링크 유효기간: 재발급 값 또는 승인일 23:59 */
+export const linkExpiry = (s: TBMSession) => s.linkExpiresAt ?? endOfDay(s.approval?.approvedAt ?? s.distributedAt ?? s.createdAt);
+export const linkVersion = (s: TBMSession) => s.linkVersion ?? 1;
+/** 처음 발송할 때의 유효기간: 교육 당일 23:59 (단, 최소 3시간은 열어 둔다) */
+export const initialExpiry = (approvedAt: number) => Math.max(endOfDay(approvedAt), approvedAt + 3 * 3600_000);
+/** 링크(스냅샷)에 담긴 유효기간·차수. 옛 형식 링크에는 없다 */
+export function linkMeta(snap?: string): { exp?: number; ver?: number } {
+  if (!snap) return {};
+  const f = snap.split('-');
+  const exp = f[9] ? parseInt(f[9], 36) * 60000 : undefined;
+  const ver = f[10] ? parseInt(f[10], 36) : undefined;
+  return { exp: Number.isFinite(exp) ? exp : undefined, ver: Number.isFinite(ver) ? ver : undefined };
+}
+export type LinkCheck = { ok: true; exp: number } | { ok: false; reason: 'expired' | 'revoked'; exp: number };
+/** 근로자가 연 링크가 지금 유효한지: 만료 시각 → 재발급 여부 순으로 확인 */
+export function checkLink(s: TBMSession, snap?: string, now = Date.now()): LinkCheck {
+  const m = linkMeta(snap);
+  if (m.ver !== undefined && m.ver < linkVersion(s)) return { ok: false, reason: 'revoked', exp: m.exp ?? linkExpiry(s) };
+  const exp = m.exp !== undefined && m.ver === linkVersion(s) ? m.exp : linkExpiry(s);
+  return now > exp ? { ok: false, reason: 'expired', exp } : { ok: true, exp };
+}
 
 export function encodeSnapshot(s: TBMSession): string {
   const hz = s.hazards
@@ -35,7 +57,7 @@ export function encodeSnapshot(s: TBMSession): string {
   const ap = Math.floor((s.approval?.approvedAt ?? Date.now()) / 60000);
   // 반장이 편집한 안전 행동 순서(라이브러리 인덱스 1자리씩)
   const acts = (s.script?.actions ?? []).map((l) => ACTIONS.findIndex((a) => a.id === l.ref.split(':')[1])).filter((i) => i >= 0).map((i) => b36(i)).join('');
-  return ['v1', b36(WT.indexOf(s.workType)), b36(s.floor ?? 0), hz || '0', b36(lm), b36(tm), b36(ap), String(s.quiz?.passMark ?? 2), acts].join('-');
+  return ['v1', b36(WT.indexOf(s.workType)), b36(s.floor ?? 0), hz || '0', b36(lm), b36(tm), b36(ap), String(s.quiz?.passMark ?? 2), acts, b36(Math.floor(linkExpiry(s) / 60000)), b36(linkVersion(s))].join('-');
 }
 
 export function decodeSnapshot(id: string, snap: string): TBMSession | null {
@@ -90,6 +112,10 @@ export function decodeSnapshot(id: string, snap: string): TBMSession | null {
       createdAt: approvedAt,
       updatedAt: approvedAt,
       remote: true,
+      ...(() => {
+        const m = linkMeta(snap);
+        return { linkExpiresAt: m.exp ?? endOfDay(approvedAt), linkVersion: m.ver ?? 1 };
+      })(),
     };
     return s;
   } catch {

@@ -7,6 +7,8 @@ import { LangScreen, ScriptScreen, VideoScreen } from './screens/foreman/Generat
 import { ApproveScreen, ShareScreen } from './screens/foreman/Approve';
 import { WorkerApp } from './screens/worker/Worker';
 import { AdminApp } from './screens/admin/Admin';
+import { FixesScreen } from './screens/foreman/Actions';
+import { ForemanNotices } from './screens/Notices';
 
 /** 현재 라우트에 맞는 화면 (동시 시연에서는 칸마다 독립 라우터로 렌더) */
 export function Screen() {
@@ -20,7 +22,7 @@ export function Screen() {
     case 'f-home':
       return <ForemanHome />;
     case 'f-records':
-      return <ForemanRecords />;
+      return <ForemanRecords key={p ?? 'all'} param={p} />;
     case 'f-settings':
       return <ForemanSettings />;
     case 'f-session':
@@ -39,13 +41,19 @@ export function Screen() {
       return <ApproveScreen key={p} param={p} />;
     case 'f-share':
       return <ShareScreen key={p} param={p} />;
+    case 'f-fixes':
+      return <FixesScreen key={p ?? 'open'} param={p} />;
+    case 'f-notices':
+      return <ForemanNotices />;
     case 'w':
       return <WorkerApp key={p} param={p} />;
     case 'admin':
     case 'admin-sites':
     case 'admin-workers':
     case 'admin-risk':
+    case 'admin-fixes':
     case 'admin-reports':
+    case 'admin-notices':
       return <AdminApp page={route.name} />;
     default:
       return <EntryScreen />;

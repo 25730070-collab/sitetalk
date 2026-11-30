@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { LuArrowRight, LuCamera, LuChevronRight, LuClipboardList, LuFileText, LuQrCode, LuSearch, LuSmartphone, LuTrash2, LuUsers, LuShieldCheck, LuRotateCcw, LuSparkles } from 'react-icons/lu';
+import { LuArrowRight, LuCamera, LuChevronRight, LuClipboardList, LuFileText, LuQrCode, LuSearch, LuSmartphone, LuTrash2, LuUsers, LuShieldCheck, LuRotateCcw, LuSparkles, LuCircleCheck, LuBellRing } from 'react-icons/lu';
 import { useDB, discardDraft, setSettings, resetDemo } from '../../store';
 import { Badge, Btn, DemoBar, Empty, ForemanNav, MHead, confirmDialog, toast, useRouter, Flag } from '../../ui/kit';
 import { Meter, ReportModal, SessionStatusBadge, SignatureThumb, StatusBadge } from '../common';
@@ -9,6 +9,11 @@ import type { RecordStatus, TBMSession } from '../../types';
 import { langInfo } from '../../data/library';
 import { claudeAvailable } from '../../services/ai';
 import { workerParam } from '../../lib/link';
+import { HazardFixList } from './Actions';
+import { NoticeBell } from '../Notices';
+import { SearchInput, SortSelect, matchQ } from '../../ui/ListTools';
+import { foremanTodos } from '../../services/todo';
+import { WorkerDetail } from './WorkerDetail';
 
 const SITE = 'site-seoul2';
 
@@ -60,13 +65,17 @@ export function ForemanHome() {
   return (
     <ForemanShell nav="home">
       <div className="m-body" style={{ paddingTop: 16 }}>
-        <div className="col gap-4">
-          <span className="t-sm t-gray">
-            {fmtDate(Date.now())} · {site.name}
-          </span>
-          <h1 className="t-h1">안녕하세요, {foreman.name} {foreman.title}님.</h1>
+        <div className="row gap-8" style={{ alignItems: 'flex-start' }}>
+          <div className="col gap-4 grow" style={{ minWidth: 0 }}>
+            <span className="t-sm t-gray">
+              {fmtDate(Date.now())} · {site.name}
+            </span>
+            <h1 className="t-h1">안녕하세요, {foreman.name} {foreman.title}님.</h1>
+          </div>
+          <NoticeBell role="foreman" siteId={SITE} onClick={() => nav('f-notices')} />
         </div>
 
+        <div className="t-sm t-gray" style={{ marginBottom: -4 }}>오늘 교육 현황</div>
         <div className="kpis" aria-label="오늘 교육 현황">
           <div className="kpi">
             <div className="k">오늘 교육 대상</div>
@@ -120,6 +129,8 @@ export function ForemanHome() {
             <LuCamera size={22} /> 오늘의 안전교육 시작하기
           </button>
         )}
+
+        <TodayTodo />
 
         <section className="card col gap-12" aria-labelledby="work-h">
           <div className="row between">
@@ -179,6 +190,47 @@ export function ForemanHome() {
   );
 }
 
+function TodayTodo() {
+  const db = useDB();
+  const { nav } = useRouter();
+  const items = foremanTodos(db, SITE);
+  return (
+    <section className="card col gap-8" aria-labelledby="todo-h">
+      <div className="row between">
+        <h2 id="todo-h" className="t-h3">
+          오늘의 할 일
+        </h2>
+        <span className="t-xs t-gray">저장된 기록 기준</span>
+      </div>
+      {items.length === 0 ? (
+        <div className="notice notice-info">
+          <LuCircleCheck size={18} />
+          <span>지금 처리할 일이 없습니다.</span>
+        </div>
+      ) : (
+        <ul className="todo-list">
+          {items.map((it) => (
+            <li key={it.key}>
+              <button className="todo-item" data-todo={it.key} onClick={() => nav(it.to.name, it.to.param)}>
+                <i className={`dot ${it.tone}`} aria-hidden />
+                <span className="col grow" style={{ minWidth: 0 }}>
+                  <span className="t-bold">{it.label}</span>
+                  <span className="t-xs t-gray">{it.desc}</span>
+                </span>
+                <span className={`t-num t-bold cnt ${it.tone}`}>
+                  {it.count}
+                  {it.unit}
+                </span>
+                <LuChevronRight size={18} aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 const stepLabel = (s: string) => ({ capture: '촬영', analysis: '분석', script: '스크립트', lang: '언어', video: '영상', approve: '승인', share: '발송' } as any)[s] ?? s;
 
 export function SessionRow({ s, plain }: { s: TBMSession; plain?: boolean }) {
@@ -205,33 +257,46 @@ export function SessionRow({ s, plain }: { s: TBMSession; plain?: boolean }) {
 
 // ───────────────────────── TBM 기록 ─────────────────────────
 const FILTERS: ('ALL' | RecordStatus)[] = ['ALL', 'NOT_STARTED', 'WATCHING', 'QUIZ_PENDING', 'SIGN_PENDING', 'DONE', 'RETRAIN'];
-export function ForemanRecords() {
+export function ForemanRecords({ param }: { param?: string }) {
   const db = useDB();
   const [q, setQ] = useState('');
   const [period, setPeriod] = useState<'today' | '7d' | 'all'>('7d');
-  const [st, setSt] = useState<'ALL' | RecordStatus>('ALL');
+  const [st, setSt] = useState<'ALL' | RecordStatus>((FILTERS as string[]).includes(param ?? '') ? (param as RecordStatus) : 'ALL');
+  const [detail, setDetail] = useState<{ s: TBMSession; wid: string } | null>(null);
   const [pdf, setPdf] = useState<TBMSession | null>(null);
+  const [sort, setSort] = useState<'recent' | 'rate' | 'retrain'>('recent');
   const list = useMemo(() => {
     const from = period === 'today' ? ymd() : period === '7d' ? ymd(dayOffset(-6)) : '0000';
+    const rate = (x: { s: TBMSession; recs: { status: RecordStatus }[] }) => (x.s.targets.length ? x.recs.filter((r) => r.status === 'DONE').length / x.s.targets.length : 0);
+    const rt = (x: { recs: { status: RecordStatus }[] }) => x.recs.filter((r) => r.status === 'RETRAIN').length;
     return db.sessions
       .filter((s) => s.siteId === SITE && s.status !== 'DRAFT' && s.date >= from)
-      .sort((a, b) => b.createdAt - a.createdAt)
       .map((s) => {
         const recs = db.records.filter((r) => r.sessionId === s.id);
-        const qq = q.trim();
-        const match = !qq || s.title.includes(qq) || s.id.includes(qq.toUpperCase()) || recs.some((r) => r.workerName.includes(qq));
-        const rows = recs.filter((r) => (st === 'ALL' || r.status === st) && (!qq || s.title.includes(qq) || r.workerName.includes(qq) || s.id.includes(qq.toUpperCase())));
+        // 교육명·ID가 맞으면 그 교육의 모든 근로자, 아니면 이름이 맞는 근로자만
+        const sMatch = matchQ(q, s.title, s.id);
+        const match = sMatch || recs.some((r) => matchQ(q, r.workerName));
+        const rows = recs.filter((r) => (st === 'ALL' || r.status === st) && (sMatch || matchQ(q, r.workerName)));
         return { s, recs, rows, match };
       })
-      .filter((x) => x.match && (st === 'ALL' || x.rows.length));
-  }, [db, q, period, st]);
+      .filter((x) => x.match && (st === 'ALL' || x.rows.length))
+      .sort((a, b) => (sort === 'rate' ? rate(a) - rate(b) : sort === 'retrain' ? rt(b) - rt(a) : 0) || b.s.createdAt - a.s.createdAt);
+  }, [db, q, period, st, sort]);
 
   return (
     <ForemanShell nav="records" head={<MHead title="TBM 기록" />}>
       <div className="m-body">
-        <div className="row" style={{ position: 'relative' }}>
-          <LuSearch size={18} style={{ position: 'absolute', left: 14, color: 'var(--gray)' }} aria-hidden />
-          <input className="input" style={{ paddingLeft: 40 }} placeholder="교육명, 근로자 이름, 교육 ID 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="TBM 기록 검색" />
+        <div className="list-tools" data-testid="records-tools">
+          <SearchInput value={q} onChange={setQ} placeholder="교육명, 근로자 이름, 교육 ID 검색" label="TBM 기록 검색" />
+          <SortSelect
+            value={sort}
+            onChange={setSort}
+            options={[
+              ['recent', '최신순'],
+              ['rate', '이수율 낮은 순'],
+              ['retrain', '재교육 많은 순'],
+            ]}
+          />
         </div>
         <div className="seg" role="group" aria-label="기간">
           {(
@@ -257,7 +322,7 @@ export function ForemanRecords() {
           <Empty icon={<LuSearch size={26} />} title="조건에 맞는 기록이 없습니다" desc="기간이나 상태 필터를 바꿔 보세요." />
         ) : (
           list.map(({ s, recs, rows }) => (
-            <div key={s.id} className="card col gap-12">
+            <div key={s.id} className="card col gap-12" data-rec-session={s.id}>
               <div className="row between">
                 <div className="col gap-4 grow">
                   <span className="t-xs t-gray mono">{s.id}</span>
@@ -277,12 +342,16 @@ export function ForemanRecords() {
               {st !== 'ALL' && (
                 <div className="list">
                   {rows.map((r) => (
-                    <div key={r.id} className="row between" style={{ padding: '8px 0' }}>
+                    <button key={r.id} className="rec-row" data-rec={r.id} onClick={() => setDetail({ s, wid: r.workerId })} aria-label={`${r.workerName} 상세 진행 현황`}>
                       <span className="row gap-8">
                         <Flag lang={r.lang} small /> {r.workerName}
                       </span>
-                      <StatusBadge status={r.status} />
-                    </div>
+                      <span className="row gap-4">
+                        {r.retrainRequestedAt && r.status === 'RETRAIN' && <Badge tone="danger">원청 요청</Badge>}
+                        <StatusBadge status={r.status} />
+                        <LuChevronRight size={16} aria-hidden />
+                      </span>
+                    </button>
                   ))}
                 </div>
               )}
@@ -297,6 +366,7 @@ export function ForemanRecords() {
         )}
       </div>
       <ReportModal session={pdf} variant="TBM" open={!!pdf} onClose={() => setPdf(null)} />
+      {detail && <WorkerDetail s={detail.s} workerId={detail.wid} onClose={() => setDetail(null)} />}
     </ForemanShell>
   );
 }
@@ -310,12 +380,18 @@ const SessionLink = ({ s }: { s: TBMSession }) => {
 };
 
 // ───────────────────────── 세션 상세 ─────────────────────────
-export function SessionDetail({ id }: { id?: string }) {
+type DetailFilter = 'ALL' | 'PROGRESS' | RecordStatus;
+const DETAIL_FILTERS: DetailFilter[] = ['ALL', 'NOT_STARTED', 'PROGRESS', 'WATCHING', 'QUIZ_PENDING', 'SIGN_PENDING', 'DONE', 'RETRAIN'];
+const inFilter = (f: DetailFilter, st: RecordStatus) => f === 'ALL' || (f === 'PROGRESS' ? st === 'WATCHING' || st === 'QUIZ_PENDING' || st === 'SIGN_PENDING' : st === f);
+export function SessionDetail({ id: param }: { id?: string }) {
   const db = useDB();
   const { nav, back } = useRouter();
+  // 파라미터 형식: 교육ID 또는 교육ID~상태필터 (오늘의 할 일에서 바로 해당 근로자 목록으로 이동)
+  const [id, preset] = (param ?? '').split('~');
   const s = db.sessions.find((x) => x.id === id);
   const [pdf, setPdf] = useState(false);
-  const [st, setSt] = useState<'ALL' | RecordStatus>('ALL');
+  const [st, setSt] = useState<DetailFilter>((DETAIL_FILTERS as string[]).includes(preset ?? '') ? (preset as DetailFilter) : 'ALL');
+  const [who, setWho] = useState<string | null>(null);
   if (!s)
     return (
       <ForemanShell nav="records" head={<MHead title="교육 상세" onBack={() => back({ name: 'f-records' })} />}>
@@ -325,7 +401,7 @@ export function SessionDetail({ id }: { id?: string }) {
   const recs = db.records.filter((r) => r.sessionId === s.id);
   const rows = s.targets.map((wid) => ({ w: db.workers.find((w) => w.id === wid)!, r: recs.find((r) => r.workerId === wid) })).filter((x) => x.w);
   const done = recs.filter((r) => r.status === 'DONE').length;
-  const shown = rows.filter((x) => st === 'ALL' || (x.r?.status ?? 'NOT_STARTED') === st);
+  const shown = rows.filter((x) => inFilter(st, x.r?.status ?? 'NOT_STARTED'));
   return (
     <ForemanShell nav="records" head={<MHead title="교육 진행 현황" onBack={() => back({ name: 'f-records' })} />}>
       <div className="m-body">
@@ -369,18 +445,20 @@ export function SessionDetail({ id }: { id?: string }) {
             </button>
           </>
         )}
+        <HazardFixList s={s} />
+        <h3 className="t-h3">근로자 이수 현황</h3>
         <div className="row wrap gap-4" role="group" aria-label="상태 필터">
-          {FILTERS.map((f) => (
+          {DETAIL_FILTERS.map((f) => (
             <button key={f} className={`chip ${st === f ? 'on' : ''}`} style={{ minHeight: 36, fontSize: 13 }} aria-pressed={st === f} onClick={() => setSt(f)}>
-              {f === 'ALL' ? `전체 ${rows.length}` : `${STATUS_LABEL[f]} ${rows.filter((x) => (x.r?.status ?? 'NOT_STARTED') === f).length}`}
+              {f === 'ALL' ? '전체' : f === 'PROGRESS' ? '진행 중(전체)' : STATUS_LABEL[f]} {rows.filter((x) => inFilter(f, x.r?.status ?? 'NOT_STARTED')).length}
             </button>
           ))}
         </div>
         <div className="card list" style={{ padding: '0 16px' }} aria-live="polite">
           {shown.length === 0 && <Empty icon={<LuUsers size={26} />} title="해당 상태의 근로자가 없습니다" />}
           {shown.map(({ w, r }) => (
-            <div key={w.id} className="col gap-8" style={{ padding: '12px 0' }}>
-              <div className="row between">
+            <button key={w.id} className="col gap-8 rec-item" data-worker={w.id} onClick={() => setWho(w.id)} aria-label={`${w.name} 상세 진행 현황`}>
+              <div className="row between" style={{ width: '100%' }}>
                 <span className="row gap-8 t-bold">
                   <Flag lang={r?.lang ?? w.lang} small /> {w.name}
                   <span className="t-xs t-gray" style={{ fontWeight: 400 }}>
@@ -398,11 +476,17 @@ export function SessionDetail({ id }: { id?: string }) {
                 </div>
               )}
               {r?.completedAt && <span className="t-xs t-gray">완료 {fmtDateTime(r.completedAt)}</span>}
-            </div>
+              {r?.retrainRequestedAt && r.status === 'RETRAIN' && (
+                <span className="row gap-4 t-xs t-danger">
+                  <LuBellRing size={13} /> 원청 재교육 요청 {fmtDateTime(r.retrainRequestedAt)}
+                </span>
+              )}
+            </button>
           ))}
         </div>
       </div>
       <ReportModal session={s} variant="TBM" open={pdf} onClose={() => setPdf(false)} />
+      {who && <WorkerDetail s={s} workerId={who} onClose={() => setWho(null)} />}
     </ForemanShell>
   );
 }

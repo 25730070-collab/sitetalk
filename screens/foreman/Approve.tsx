@@ -1,15 +1,15 @@
 // 최종 승인 → 발송(QR·링크)
 import React, { useMemo, useState } from 'react';
-import { LuCircleCheck, LuCopy, LuShare2, LuSmartphone, LuShieldCheck, LuInfo, LuPencil, LuQrCode, LuChevronRight } from 'react-icons/lu';
-import { approveAndDistribute, updateSession, getDB } from '../../store';
+import { LuCircleCheck, LuCopy, LuShare2, LuSmartphone, LuShieldCheck, LuInfo, LuPencil, LuQrCode, LuChevronRight, LuMaximize2, LuDownload, LuRefreshCw, LuClock } from 'react-icons/lu';
+import { approveAndDistribute, updateSession, getDB, reissueLink } from '../../store';
 import { Badge, Btn, Flag, Modal, confirmDialog, toast, useBusy, useRouter, SyncDot } from '../../ui/kit';
 import { WizardFrame, useWizard } from './Wizard';
 import { ACTIONS, HAZARD_TYPES, SEVERITY, langInfo, t, workType } from '../../data/library';
 import { buildQuiz, sortHazards } from '../../services/generator';
 import { fmtDate, fmtDateTime, fmtTime } from '../../lib/util';
 import { qrPath } from '../../lib/qr';
-import { workerParam, workerUrl } from '../../lib/link';
-import { copyText } from '../../services/platform';
+import { linkExpiry, linkVersion, workerParam, workerUrl } from '../../lib/link';
+import { copyText, saveFile } from '../../services/platform';
 import { useSyncState } from '../../services/sync';
 import { PhotoView, StatusBadge } from '../common';
 import type { TBMSession } from '../../types';
@@ -253,6 +253,37 @@ export function ApproveScreen({ param }: { param?: string }) {
 }
 
 // ───────────────────────── 5. 발송 (QR · 링크) ─────────────────────────
+/** QR을 PNG로 그린다 (교육 ID · 유효기간 표기 포함, 인쇄·단체방 공유용) */
+async function qrPng(text: string, s: TBMSession): Promise<Blob> {
+  const q = qrPath(text);
+  const px = 12; // 모듈당 픽셀
+  const qs = q.size * px;
+  const pad = 48;
+  const W = qs + pad * 2;
+  const H = qs + pad * 2 + 120;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, W, H);
+  g.save();
+  g.translate(pad, pad);
+  g.scale(px, px);
+  g.fillStyle = '#25221E';
+  g.fill(new Path2D(q.d));
+  g.restore();
+  g.fillStyle = '#25221E';
+  g.textAlign = 'center';
+  g.font = '700 30px system-ui, sans-serif';
+  g.fillText(`SITETALK · ${s.id}`, W / 2, qs + pad * 2 + 24);
+  g.font = '500 24px system-ui, sans-serif';
+  g.fillText(s.title, W / 2, qs + pad * 2 + 62);
+  g.fillStyle = '#6b655d';
+  g.font = '400 20px system-ui, sans-serif';
+  g.fillText(`유효기간 ${fmtDateTime(linkExpiry(s))}까지`, W / 2, qs + pad * 2 + 96);
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('PNG 변환 실패'))), 'image/png'));
+}
 export function QrCode({ text, size = 220, label }: { text: string; size?: number; label: string }) {
   const q = useMemo(() => {
     try {
@@ -274,9 +305,36 @@ export function ShareScreen({ param }: { param?: string }) {
   const { s, block, db } = useWizard(param, 'share');
   const { nav } = useRouter();
   const sync = useSyncState();
+  const [bigQr, setBigQr] = useState(false);
   if (!s || block) return <WizardFrame s={s} step="share" title="발송" onBack={() => nav('f-home')}>{block}</WizardFrame>;
   const url = workerUrl(s);
   const recs = db.records.filter((r) => r.sessionId === s.id);
+  const exp = linkExpiry(s);
+  const expired = Date.now() > exp;
+  const left = exp - Date.now();
+  const leftLabel = expired ? '만료됨' : left >= 3600_000 ? `${Math.floor(left / 3600_000)}시간 ${Math.floor((left % 3600_000) / 60000)}분 남음` : `${Math.max(1, Math.floor(left / 60000))}분 남음`;
+  const reissue = async () => {
+    const ok = await confirmDialog({
+      title: '근로자 링크를 다시 발급할까요?',
+      body: '새 QR·링크는 지금부터 24시간 동안 열립니다. 이전 링크는 이 기기와 동기화 서버 기준으로 사용할 수 없게 됩니다. 이미 남은 교육 기록은 그대로 유지됩니다.',
+      ok: '재발급',
+    });
+    if (!ok) return;
+    try {
+      reissueLink(s.id);
+      toast('링크를 재발급했습니다. 새 QR을 다시 공유해 주세요.', 'success');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const savePng = async () => {
+    try {
+      const r = await saveFile(`SITETALK_QR_${s.id}_v${linkVersion(s)}.png`, await qrPng(url, s));
+      toast(r.ok ? 'QR 이미지를 저장했습니다.' : r.reason, r.ok ? 'success' : 'error', r.ok ? 2600 : 5000);
+    } catch {
+      toast('QR 이미지를 만들지 못했습니다. 링크를 복사해 전달해 주세요.', 'error');
+    }
+  };
   const done = recs.filter((r) => r.status === 'DONE').length;
   const copy = async () => {
     const ok = await copyText(url);
@@ -314,13 +372,48 @@ export function ShareScreen({ param }: { param?: string }) {
           근로자 교육 링크가 열렸습니다.
         </span>
       </div>
-      <div className="qr-box">
-        <QrCode text={url} label={`${s.id} 근로자 교육 QR 코드`} />
+      <div className={`qr-box ${expired ? 'expired' : ''}`}>
+        <button className="qr-btn" onClick={() => setBigQr(true)} aria-label="QR 크게 보기" disabled={expired}>
+          <QrCode text={url} label={`${s.id} 근로자 교육 QR 코드`} />
+        </button>
         <div className="mono t-sm t-bold">{s.id}</div>
+        <div className={`row gap-4 t-sm ${expired ? 't-danger' : ''}`} data-link-exp>
+          <LuClock size={14} /> 유효기간 {fmtDateTime(exp)}까지 · {leftLabel}
+          {linkVersion(s) > 1 && <Badge tone="line">재발급 {linkVersion(s) - 1}회</Badge>}
+        </div>
         <p className="t-xs t-gray" style={{ textAlign: 'center' }}>
-          근로자가 휴대폰 카메라로 QR을 스캔하면 교육이 시작됩니다.
+          {expired ? '링크가 만료되어 근로자가 교육을 열 수 없습니다. 재발급해 주세요.' : '근로자가 휴대폰 카메라로 QR을 스캔하면 교육이 시작됩니다.'}
         </p>
+        <div className="row" style={{ width: '100%' }}>
+          <button className="btn btn-line btn-sm grow" onClick={() => setBigQr(true)} disabled={expired}>
+            <LuMaximize2 size={14} /> 크게 보기
+          </button>
+          <button className="btn btn-line btn-sm grow" onClick={savePng} disabled={expired}>
+            <LuDownload size={14} /> PNG 저장
+          </button>
+          <button className={`btn btn-sm grow ${expired ? 'btn-dark' : 'btn-line'}`} onClick={reissue}>
+            <LuRefreshCw size={14} /> 링크 재발급
+          </button>
+        </div>
       </div>
+      <Modal open={bigQr} onClose={() => setBigQr(false)} wide label="QR 크게 보기">
+        <div className="col gap-8" style={{ alignItems: 'center' }}>
+          <h2 className="t-h2">{s.title}</h2>
+          <div className="qr-big">
+            <QrCode text={url} size={420} label={`${s.id} 근로자 교육 QR 코드 (크게)`} />
+          </div>
+          <div className="mono t-body t-bold">{s.id}</div>
+          <p className="t-sm t-gray">휴대폰 카메라로 스캔하세요 · 유효기간 {fmtDateTime(exp)}까지</p>
+        </div>
+        <div className="acts">
+          <button className="btn btn-line btn-md" onClick={savePng}>
+            <LuDownload size={16} /> PNG 저장
+          </button>
+          <button className="btn btn-dark btn-md" onClick={() => setBigQr(false)}>
+            닫기
+          </button>
+        </div>
+      </Modal>
       <div className="linkbox">
         <code title={url}>{url}</code>
         <button className="btn btn-dark btn-sm" onClick={copy}>
@@ -338,7 +431,7 @@ export function ShareScreen({ param }: { param?: string }) {
       <div className="notice notice-info">
         <LuInfo size={18} />
         <span>
-          문자·카카오톡 자동 발송은 데모에 연결되어 있지 않습니다. QR을 보여 주거나 링크를 단체방에 공유해 전달하세요.
+          문자·카카오톡 자동 발송은 데모에 연결되어 있지 않습니다. QR을 보여 주거나 링크를 단체방에 공유해 전달하세요. 링크 유효기간은 링크 안에 담겨 어느 기기에서나 지켜지지만, 재발급 이전 링크 차단은 이 기기와 동기화 서버를 거칠 때만 적용됩니다(서버 없이 다른 기기에서 열면 만료 시각까지는 열림).
           {sync === 'on' ? ' 다른 기기에서 완료한 결과도 실시간으로 반영됩니다.' : ' 현재는 이 브라우저 안에서 진행한 결과만 반영됩니다.'}
         </span>
       </div>
